@@ -78,7 +78,7 @@
     #define DEBUG89_FLAGS_NOBUFFER ((uint8_t) 1u << DEBUG89_FLAGS_NOBUFFER_BIT)
     #define DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT 4
     #define DEBUG89_FLAGS_DBG_SYM_DUMMY ((uint8_t) 1u << DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT)
-	
+
     typedef struct _cdv1_debug89_mini
     {
         uint8_t flags;
@@ -497,7 +497,6 @@
                 (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 return 0;
             } else {
-                const char *msg = NULL;
                 va_list args;
 
                 va_start(args, format);
@@ -519,8 +518,6 @@
                 (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 return 0;
             } else {
-                const char *msg = NULL;
-				uint8_t newline = 0;
                 va_list args;
 
                 va_start(args, format);
@@ -711,7 +708,7 @@
             if (dbgsuite == NULL || (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 _cdv1_asf_logout(LDBG_CRASHFAULT_BEGIN);
                 _cdv1_asf_logout("COULD NOT PRINT TRACE SNAPSHOT DUE TO DEBUG RESOURCES ARE NULL/ NOT EXTENDED\n");
-				_cdv1_asf_logout("PLEASE, RECOMPILE HOST EXECUTABLE WITH LDBG.H UTILS USAGE FOR THE CRASHFAULT\n");
+				_cdv1_asf_logout("PLEASE, RECOMPILE HOST EXECUTABLE WITH LDBG.H UTILS USAGE FOR THE CRASH' DETAILS\n");
                 _cdv1_asf_logout(LDBG_CRASHFAULT_FINAL);
 
                 return;
@@ -722,11 +719,11 @@
             }
 
             _cdv1_asf_logout(LDBG_CRASHFAULT_BEGIN);
-			_cdv1_asf_logout("\n _____________________________________________\n|\n");
-            _cdv1_asf_logout("| MODULE TRACE SNAPSHOT (STACK & LAST SAVINGS)\n");
+			_cdv1_asf_logout("\n  _____________________________________________\n |\n");
+            _cdv1_asf_logout(" | MODULE TRACE SNAPSHOT (STACK & LAST SAVINGS)\n");
 
             while (scanner != dbgsuite->cursor + 1) {
-                _cdv1_asf_logout("| ");
+                _cdv1_asf_logout(" | ");
 
                 for (i = 0; i < depth - 1; ++i) {
                     _cdv1_asf_logout(" ");
@@ -752,7 +749,7 @@
                 scanner++, depth++;
             }
 
-			_cdv1_asf_logout("| ");
+			_cdv1_asf_logout(" | ");
             for (i = 0; i < depth; ++i) {
                 _cdv1_asf_logout(" ");
             }
@@ -814,20 +811,20 @@
             _cdv1_asf_logout(".............");
             sprintf(buffer, "%" FMTSIZE "+", (scanner - 1)->line);
             _cdv1_asf_logout(buffer);
-            _cdv1_asf_logout("\n|\n| REPORT THIS TO YOUR SOFTWARE DISTRIBUTOR\n");
-			_cdv1_asf_logout("| COMPILED " __DATE__ " FOR "); 
+            _cdv1_asf_logout("\n |\n | REPORT THIS TO YOUR SOFTWARE DISTRIBUTOR\n");
+			_cdv1_asf_logout(" | COMPILED " __DATE__ " FOR ");
 			sprintf(buffer, "%u BIT ", ABPI_ARCHITECTURE);
             _cdv1_asf_logout(buffer);
             _cdv1_asf_logout(ABPI_PLATFORM_STRING "\n");
 
 			if (_cdv1_execution_timer != NULL) {
-				_cdv1_asf_logout("| THIS MODULE HAS BEEN RUNNING ");
+				_cdv1_asf_logout(" | THIS MODULE HAS BEEN RUNNING ");
 				sprintf(buffer, "%.3f", crashfault_time);
 				_cdv1_asf_logout(buffer);
 				_cdv1_asf_logout(" SECONDS\n");
 			}
 
-			_cdv1_asf_logout("|_____________________________________________\n");
+			_cdv1_asf_logout(" |_____________________________________________\n\n");
             _cdv1_asf_logout(LDBG_CRASHFAULT_FINAL);
         #else /* LDBG_HELP_LEVEL != 0 */
             (void) crashfault;
