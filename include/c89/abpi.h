@@ -1,28 +1,26 @@
 #if !defined(CEN_INCLUDED_ABPI_H)
     #define CEN_INCLUDED_ABPI_H
 
-    #undef _POSIX_C_SOURCE
-    #undef _GNU_SOURCE
-    #define _POSIX_C_SOURCE 200809L
-    #define _GNU_SOURCE
+	#if !defined(_GNU_SOURCE)
+		#define _GNU_SOURCE
+	#endif
 
     #include <stddef.h>
     #include <stdarg.h>
     #include <limits.h>
 
-
     #if !defined(ABPI_ARCHITECTURE)
-        #if defined(__x86_64__) || defined(__aarch64__)
+        #if defined(__x86_64__) || defined(__aarch64__) || defined(_M_X64)
             #define ABPI_ARCHITECTURE 64
-        #elif defined(__i386__) || defined(__arm__) /* __x86_64__ || __aarch64__ */
+        #elif defined(__i386__) || defined(__arm__) || defined(_M_IX86) /* __x86_64__ || __aarch64__ || _M_X64 */
             #define ABPI_ARCHITECTURE 32
-        #else /* __i386__ || __arm__ */
+        #else /* __i386__ || __arm__ || _M_IX86 */
             #error "c89/abpi.h: please, implement me with the support of your architecture"
         #endif /* unknown architecture */
     #endif /* !ABPI_ARCHITECTURE */
 
     #if defined(_WIN32) || defined(_WIN64)
-        #define ABPI_PLATFORM_STRING "Windows NT"
+        #define ABPI_PLATFORM_STRING "Windows"
         #define ABPI_PLATFORM_WINDOWS_NT 1
         #define ABPI_PLATFORM_GNU_LINUX 0
         #define ABPI_PLATFORM_ANDROID 0
@@ -32,7 +30,7 @@
         #define ABPI_PLATFORM_GNU_LINUX 1
         #define ABPI_PLATFORM_WINDOWS_NT 0
     #elif defined(__linux__) /* __ANDROID__ */
-        #define ABPI_PLATFORM_STRING "GNU/Linux"
+        #define ABPI_PLATFORM_STRING "Linux"
         #define ABPI_PLATFORM_GNU_LINUX 1
         #define ABPI_PLATFORM_WINDOWS_NT 0
         #define ABPI_PLATFORM_ANDROID 0
@@ -74,7 +72,7 @@
         #define abpi_call __declspec(noinline)
         #define abpi_restrict __restrict
         #define abpi_extension
-        #define abpi_suicide_trap __halt()
+        #define abpi_illegal __halt()
 
         #define abpi_cdecl __cdecl
         #define abpi_stdcall __stdcall
@@ -105,7 +103,7 @@
         #define abpi_call __attribute__((noinline))
         #define abpi_restrict __restrict__
         #define abpi_extension __extension__
-        #define abpi_suicide_trap __builtin_trap()
+        #define abpi_illegal __builtin_trap()
 
         #define abpi_cdecl __attribute__((cdecl))
         #define abpi_stdcall __attribute__((stdcall))
