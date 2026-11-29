@@ -78,12 +78,12 @@
     #define DEBUG89_FLAGS_NOBUFFER ((uint8_t) 1u << DEBUG89_FLAGS_NOBUFFER_BIT)
     #define DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT 4
     #define DEBUG89_FLAGS_DBG_SYM_DUMMY ((uint8_t) 1u << DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT)
-
+	
     typedef struct _cdv1_debug89_mini
     {
         uint8_t flags;
         intptr_t error;
-        char *message;
+        char *volatile message;
 
     } _cdv1_debug89_mini;
 
@@ -102,18 +102,18 @@
 
     typedef struct _cdv1_debugger_sym
     {
-        const char *spec_word;
+        const char *special;
         const char *function;
 
     } _cdv1_debugger_sym;
 
 
     void _cdv1_load(void *suite, _cdv1_trace89_base *entries, char *message, double (*timer)(void));
-    const char* _cdv1_message_of(uint8_t warning, const char *format, va_list *args);
-    const char* _cdv1_header_of(_cdv1_trace89_base *entry, uint8_t newline, double fixed_time);
+    void _cdv1_print_message_of(uint8_t warning, const char *format, va_list *args);
+    void _cdv1_print_header_of(_cdv1_trace89_base *entry, uint8_t newline, double fixed_time);
     void _cdv1_platform_log(int level, const char *format, ...);
     void _cdv1_crashfault_default(uint64_t crashfault);
-    void _cdv1_crashfault_asafelog(const char *text);
+    void _cdv1_crashfault_safelog(const char *text);
     int _cdv1_inform_log(const char *format, ...);
     int _cdv1_warn_log(const char *format, ...);
     char* _cdv1_fix(char *buffer, const char *text);
@@ -127,11 +127,11 @@
     extern _cdv1_debugger_sym _cdv1_debugger_funcsym;
 
     #if (ABPI_PLATFORM_WINDOWS_NT == 1)
-        extern LONG (*_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS info);
-        LONG _cdv1_exception_handler(LPEXCEPTION_POINTERS info);
+        extern LONG (WINAPI *_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS);
+        LONG WINAPI _cdv1_exception_handler(LPEXCEPTION_POINTERS);
     #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABI_PLATFORM_WINDOWS_NT == 1 */
-        extern void (*_cdv1_old_signal_handler)(int signal, siginfo_t *info, void *ctx);
-        void _cdv1_signal_handler(int signal, siginfo_t *info, void *ctx);
+        extern void (*_cdv1_old_signal_handler)(int, siginfo_t*, void*);
+        void _cdv1_signal_handler(int, siginfo_t*, void*);
         extern struct sigaction _cdv1_old_SIGSEGV;
         extern struct sigaction _cdv1_old_SIGFPE;
         extern struct sigaction _cdv1_old_SIGBUS;
@@ -148,11 +148,11 @@
 
 #if (LDBG_SYMBOLS_DB == 1)
     #define _cdv1_dbsym_begin \
-        const char *_cdv1_dbsym_temp1 = _cdv1_debugger_funcsym.spec_word = "LDBG.H FUNCTION BEGIN"; \
+        const char *_cdv1_dbsym_temp1 = _cdv1_debugger_funcsym.special = "LDBG.H FUNCTION BEGIN"; \
         const char *_cdv1_dbsym_temp2 = _cdv1_debugger_funcsym.function = ABPI_FUNCTION_UNIT
 
     #define _cdv1_dbsym_final \
-        _cdv1_debugger_funcsym.spec_word = "LDBG.H FUNCTION FINAL"; \
+        _cdv1_debugger_funcsym.special = "LDBG.H FUNCTION FINAL"; \
         _cdv1_debugger_funcsym.function = ABPI_FUNCTION_UNIT
 #elif (LDBG_SYMBOLS_DB == 0) /* LDBG_SYMBOLS_DB == 1 */
     #define _cdv1_dbsym_begin uint8_t _cdv1_dbsym_dead_code
@@ -221,9 +221,10 @@
         _cdv1_mini_define(void (*log)(void*, const char*), void *out)
         {
             debug89 build_struct;
+
             build_struct.flags = 0;
             build_struct.error = 0;
-            build_struct.message = NULL;
+			build_struct.message = NULL;
             (void) log, (void) out;
 
             return build_struct;
@@ -261,7 +262,7 @@
         debug89 *_cdv1_lfn_dbp = (debug89*) dbgsuite; \
         uint8_t _cdv1_lfn_full = _cdv1_lfn_dbp != NULL && \
                                  ((_cdv1_lfn_dbp->flags & DEBUG89_FLAGS_EXTENDED) != 0) && \
-                                _cdv1_lfn_dbp->stack != NULL; \
+								 _cdv1_lfn_dbp->stack != NULL; \
         if (_cdv1_lfn_full == 1) { \
             (++_cdv1_lfn_dbp->cursor)->flags = 0; \
             (_cdv1_lfn_dbp->cursor)->unit = LDBG; \
@@ -305,6 +306,7 @@
         _cdv1_define(void (*log)(void*, const char*), void *out)
         {
             debug89 build_struct;
+
             build_struct.flags = 0 | DEBUG89_FLAGS_EXTENDED;
             build_struct.error = 0;
             build_struct.cursor = NULL;
@@ -334,7 +336,6 @@
             if (_cdv1_lfn_first != NULL) { \
                 *_cdv1_lfn_dbp->stack = *_cdv1_lfn_first; \
                 _cdv1_lfn_dbp->stack->flags &= ~TRACE89_FLAGS_PRINTED; \
-                _cdv1_lfn_dbp->log(_cdv1_lfn_dbp->out, "\n"); \
             } else { \
                 (_cdv1_lfn_dbp->stack)->flags = 0; \
                 (_cdv1_lfn_dbp->stack)->unit = LDBG; \
@@ -350,7 +351,7 @@
         debug89 *_cdv1_lfn_dbp = (debug89*) dbgsuite; \
         uint8_t _cdv1_lfn_full = _cdv1_lfn_dbp != NULL && \
                                  ((_cdv1_lfn_dbp->flags & DEBUG89_FLAGS_EXTENDED) != 0) && \
-                                _cdv1_lfn_dbp->stack != NULL; \
+								 _cdv1_lfn_dbp->stack != NULL; \
         if (_cdv1_lfn_full == 1) { \
             (++_cdv1_lfn_dbp->cursor)->flags = \
                 0 | (((_cdv1_lfn_dbp->flags & DEBUG89_FLAGS_FILTERED) != 0) << TRACE89_FLAGS_FILTERED_BIT); \
@@ -409,6 +410,7 @@
         _cdv1_define(void (*log)(void*, const char*), void *out)
         {
             debug89 build_struct;
+
             build_struct.flags = 0 | DEBUG89_FLAGS_EXTENDED;
             build_struct.error = 0;
             build_struct.cursor = NULL;
@@ -453,13 +455,13 @@
             _cdv1_sigaction(SIGBUS); \
             _cdv1_sigaction(SIGFPE); \
             _cdv1_sigaction(SIGILL); \
-            _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_asafelog : async_safe_log;
+            _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_safelog : async_safe_log;
     #elif (ABPI_PLATFORM_WINDOWS_NT == 1) /* ABPI_PLATFORM_GNU_LINUX == 1 */
         #define dbginstall(handler, async_safe_log) \
             SetErrorMode(SEM_FAILCRITICALERRORS); \
             _cdv1_crashfault_handler = (void (*)(uint64_t)) handler; \
             _cdv1_old_exception_handler = SetUnhandledExceptionFilter(&_cdv1_exception_handler); \
-            _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_asafelog : async_safe_log;
+            _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_safelog : async_safe_log;
     #else /* ABPI_PLATFORM_WINDOWS_NT == 1 */
         #error "c89/ldbg.h: please, implement my dbginstall with the support of your platform"
     #endif /* not supported platform yet */
@@ -499,8 +501,7 @@
                 va_list args;
 
                 va_start(args, format);
-                msg = _cdv1_message_of(0, format, &args);
-                dbgsuite->log(dbgsuite->out, msg);
+                _cdv1_print_message_of(0, format, &args);
                 va_end(args);
 	    }
         #else /* LDBG_HELP_LEVEL == 2 */
@@ -519,11 +520,11 @@
                 return 0;
             } else {
                 const char *msg = NULL;
+				uint8_t newline = 0;
                 va_list args;
 
                 va_start(args, format);
-                msg = _cdv1_message_of(1, format, &args);
-                dbgsuite->log(dbgsuite->out, msg);
+                _cdv1_print_message_of(1, format, &args);
                 va_end(args);
 	    }
         #else /* LDBG_HELP_LEVEL == 2 */
@@ -578,6 +579,7 @@
             if (_cdv1_debugger_funcsym.function[0]) {
                 int dummybit = _cdv1_debugger_funcsym.function[1] * 2 > 27;
                 dbgsuite->flags |= dummybit << DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT;
+            }
         #endif /* LDBG_SYMBOLS_DB == 1 */
     }
 
@@ -593,7 +595,7 @@
 
             for (ptr = (char*) text, sym = *text; sym != '\0'; ++ptr, sym = *ptr) {
                 if (sym == '\n') {
-                    *writer = '\t', last_ln = (last_ln == NULL) ? writer : last_ln, writer++;
+					*writer = '#', last_ln = (last_ln == NULL) ? writer : last_ln, writer++;
                 } else {
                     *writer++ = sym, last_ln = NULL;
                 }
@@ -602,7 +604,7 @@
             if (last_ln == NULL) {
                 *writer++ = '\n', *writer = '\0';
             } else {
-                /* last_ln points to writer's last \t, so overwrite it */
+                /* last_ln points to writer's last #, so overwrite it */
                 *last_ln++ = '\n', *last_ln = '\0';
             }
 
@@ -615,9 +617,9 @@
     }
 
     #if (ABPI_PLATFORM_WINDOWS_NT == 1)
-        LONG (*_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS) = NULL;
+        LONG (WINAPI *_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS) = NULL;
 
-        LONG
+        LONG WINAPI
         _cdv1_exception_handler(LPEXCEPTION_POINTERS info)
         {
             #if (LDBG_HELP_LEVEL != 0)
@@ -676,6 +678,8 @@
                 _exit(signal);
             #else /* LDBG_HELP_LEVEL != 0 */
                 (void) signal, (void) info, (void) ctx;
+
+                return;
             #endif /* LDBG_HELP_LEVEL == 0 */
         }
     #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
@@ -707,6 +711,7 @@
             if (dbgsuite == NULL || (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 _cdv1_asf_logout(LDBG_CRASHFAULT_BEGIN);
                 _cdv1_asf_logout("COULD NOT PRINT TRACE SNAPSHOT DUE TO DEBUG RESOURCES ARE NULL/ NOT EXTENDED\n");
+				_cdv1_asf_logout("PLEASE, RECOMPILE HOST EXECUTABLE WITH LDBG.H UTILS USAGE FOR THE CRASHFAULT\n");
                 _cdv1_asf_logout(LDBG_CRASHFAULT_FINAL);
 
                 return;
@@ -717,16 +722,17 @@
             }
 
             _cdv1_asf_logout(LDBG_CRASHFAULT_BEGIN);
-            _cdv1_asf_logout("\nMODULE TRACE SNAPSHOT (STACK & LAST SAVINGS)\n");
+			_cdv1_asf_logout("\n _____________________________________________\n|\n");
+            _cdv1_asf_logout("| MODULE TRACE SNAPSHOT (STACK & LAST SAVINGS)\n");
 
             while (scanner != dbgsuite->cursor + 1) {
-                _cdv1_asf_logout(" ");
+                _cdv1_asf_logout("| ");
 
-                for (i = 0; i < depth; ++i) {
+                for (i = 0; i < depth - 1; ++i) {
                     _cdv1_asf_logout(" ");
                 }
 
-                if (depth++ != 0) {
+                if (depth != 0) {
                     _cdv1_asf_logout("\\_ ");
                 }
 
@@ -743,19 +749,18 @@
                 sprintf(buffer, "%" FMTSIZE "+", parent_line);
                 _cdv1_asf_logout(buffer);
                 _cdv1_asf_logout("\n");
-                scanner++;
+                scanner++, depth++;
             }
+
+			_cdv1_asf_logout("| ");
             for (i = 0; i < depth; ++i) {
                 _cdv1_asf_logout(" ");
             }
-
-            _cdv1_asf_logout(" \t <");
+			_cdv1_asf_logout(" [# ");
 
             #if (ABPI_PLATFORM_WINDOWS_NT == 1)
                 if (crashfault == EXCEPTION_ACCESS_VIOLATION) {
                     exception_name = "EXCEPTION_ACCESS_VIOLATION";
-                } else if (crashfault == EXCEPTION_EXECUTE_FAULT) {
-                    exception_name = "EXCEPTION_EXECUTE_FAULT";
                 } else if (crashfault == EXCEPTION_ILLEGAL_INSTRUCTION) {
                     exception_name = "EXCEPTION_ILLEGAL_INSTRUCTION";
                 } else if (crashfault == EXCEPTION_INT_DIVIDE_BY_ZERO) {
@@ -806,23 +811,23 @@
                 _cdv1_asf_logout(buffer);
             }
 
-            _cdv1_asf_logout(">");
             _cdv1_asf_logout(".............");
             sprintf(buffer, "%" FMTSIZE "+", (scanner - 1)->line);
             _cdv1_asf_logout(buffer);
-            _cdv1_asf_logout("\n\nREPORT THIS TO YOUR SOFTWARE DISTRIBUTOR\n");
-            _cdv1_asf_logout("COMLILED FOR PLATFORM ");
-            sprintf(buffer, "%u BIT: ", ABPI_ARCHITECTURE);
+            _cdv1_asf_logout("\n|\n| REPORT THIS TO YOUR SOFTWARE DISTRIBUTOR\n");
+			_cdv1_asf_logout("| COMPILED " __DATE__ " FOR "); 
+			sprintf(buffer, "%u BIT ", ABPI_ARCHITECTURE);
             _cdv1_asf_logout(buffer);
             _cdv1_asf_logout(ABPI_PLATFORM_STRING "\n");
-            
-            if (_cdv1_execution_timer != NULL) {
-                _cdv1_asf_logout("THIS MODULE RAN FOR ");
-                sprintf(buffer, "%.3f", crashfault_time);
-                _cdv1_asf_logout(buffer);
-                _cdv1_asf_logout(" SECONDS\n");
-            }
 
+			if (_cdv1_execution_timer != NULL) {
+				_cdv1_asf_logout("| THIS MODULE HAS BEEN RUNNING ");
+				sprintf(buffer, "%.3f", crashfault_time);
+				_cdv1_asf_logout(buffer);
+				_cdv1_asf_logout(" SECONDS\n");
+			}
+
+			_cdv1_asf_logout("|_____________________________________________\n");
             _cdv1_asf_logout(LDBG_CRASHFAULT_FINAL);
         #else /* LDBG_HELP_LEVEL != 0 */
             (void) crashfault;
@@ -830,7 +835,7 @@
     }
 
     void
-    _cdv1_crashfault_asafelog(const char *text)
+    _cdv1_crashfault_safelog(const char *text)
     {
         #if (ABPI_PLATFORM_WINDOWS_NT == 1)
             DWORD written, length;
@@ -857,17 +862,34 @@
         #endif /* not supported platform yet */
     }
 
-    const char*
-    _cdv1_header_of(trace89 *entry, uint8_t newline, double fixed_time)
+    void
+    _cdv1_print_header_of(trace89 *entry, uint8_t newline, double fixed_time)
     {
         #if (LDBG_HELP_LEVEL != 0)
-            int32_t depth = entry - dbgsuite->stack;
-            char *writer = dbgsuite->message;
+			debug89 *suite = dbgsuite;
+            int32_t depth = (int32_t) (entry - suite->stack);
+            char *writer = suite->message;
             size_t parent_line = (depth == 0) ? 0 : (entry - 1)->line;
             int32_t i = 0;
 
+			if (depth == 0) {
+				*writer++ = '\n';
+			}
+
             if (newline == 1) {
-                *writer++ = '\n';
+				if (_cdv1_execution_timer != NULL) {
+					for (i = 0; i < 12; ++i) {
+						*writer++ = ' ';
+					}
+				}
+				for (i = 0; i < depth; ++i) {
+					*writer++ = ' ';
+				}
+				*writer++ = '|';
+				*writer++ = '\n';
+				*writer = '\0';
+				suite->log(suite->out, suite->message);
+				writer = suite->message, i = 0;
             }
 
             if (_cdv1_execution_timer != NULL) {
@@ -886,36 +908,34 @@
                 writer += sprintf(writer, "\\_ ");
             }
 
-            writer += sprintf(writer, "%s/%s.............%" FMTSIZE "+:\n",
+			writer += sprintf(writer, "%s/%s.............%" FMTSIZE "+\n",
                 entry->unit, entry->func, parent_line
             );
 
             *writer = '\0';
-
-            return dbgsuite->message;
+			suite->log(suite->out, suite->message);
         #else /* LDBG_HELP_LEVEL != 0 */
             (void) entry, (void) newline, (void) fixed_time;
-
-            return "";
         #endif /* LDBG_HELP_LEVEL == 0 */
     }
 
-    const char*
-    _cdv1_message_of(uint8_t warning, const char *format, va_list *args)
+    void
+    _cdv1_print_message_of(uint8_t warning, const char *format, va_list *args)
     {
         #if (LDBG_HELP_LEVEL != 0)
-            uint8_t outgroup = (dbgsuite->flags & DEBUG89_FLAGS_OUTGROUP) != 0;
-            trace89 *entry = dbgsuite->cursor;
-            trace89 *stack = dbgsuite->stack;
-            char *writer = dbgsuite->message;
+			debug89 *suite = dbgsuite;
+            uint8_t outgroup = (suite->flags & DEBUG89_FLAGS_OUTGROUP) != 0;
+			trace89 *entry = suite->cursor;
+            trace89 *stack = suite->stack;
+            char *writer = suite->message;
             uint8_t newline_required = 0;
-            int32_t depth = entry - stack;
+            int32_t depth = (int32_t) (entry - stack);
             double fixed_time = 0.0;
             trace89 *prev = entry;
             int32_t i = 0;
 
-            if (dbgsuite->message == NULL) {
-                return "";
+            if (suite == NULL || suite->message == NULL) {
+                return;
             }
 
             if (_cdv1_execution_timer != NULL) {
@@ -927,24 +947,36 @@
             }
 
             newline_required = (prev == stack + 1 && (prev->flags & TRACE89_FLAGS_PRINTED) == 0);
-            if ((dbgsuite->flags & DEBUG89_FLAGS_OUTGROUP) != 0 && newline_required == 1) {
-                dbgsuite->flags &= ~DEBUG89_FLAGS_OUTGROUP;
-                outgroup = 0;
+            if ((suite->flags & DEBUG89_FLAGS_OUTGROUP) != 0 && newline_required == 1) {
+                suite->flags &= ~DEBUG89_FLAGS_OUTGROUP;
+				outgroup = 0;
             }
 
             while (prev != entry + 1) {
                 if ((prev->flags & TRACE89_FLAGS_PRINTED) == 0) {
-                    dbgsuite->log(dbgsuite->out, _cdv1_header_of(prev, newline_required, fixed_time));
+                    _cdv1_print_header_of(prev, newline_required, fixed_time);
                     prev->flags |= TRACE89_FLAGS_PRINTED, newline_required = 0;
                 }
 
                 prev++;
             }
 
-            writer = dbgsuite->message;
+            writer = suite->message;
 
             if (outgroup == 1) {
-                *writer++ = '\n';
+				if (_cdv1_execution_timer != NULL) {
+					for (i = 0; i < 13; ++i) {
+						*writer++ = ' ';
+					}
+				}
+				for (i = 0; i < depth; ++i) {
+					*writer++ = ' ';
+				}
+				*writer++ = '|';
+				*writer++ = '\n';
+				*writer = '\0';
+				suite->log(suite->out, suite->message);
+				writer = suite->message, i = 0;
             }
 
             if (_cdv1_execution_timer != NULL) {
@@ -957,16 +989,16 @@
                 writer += sprintf(writer, "|  ");
             }
 
-            writer += sprintf(writer, "| %s", (!warning) ? "[?] " : "[!] ");
-            writer += vsprintf(writer, format, *args);
-            _cdv1_fix(dbgsuite->message + outgroup, dbgsuite->message + outgroup);
+			*writer++ = '[';
+			*writer++ = (warning) ? '?' : '!';
+			*writer++ = ' ';
+			writer += vsprintf(writer, format, *args);
+            _cdv1_fix(suite->message, suite->message);
 
-            dbgsuite->flags &= ~DEBUG89_FLAGS_OUTGROUP;
-
-            return dbgsuite->message;
+            suite->flags &= ~DEBUG89_FLAGS_OUTGROUP;
+			suite->log(suite->out, suite->message);
         #else /* LDBG_HELP_LEVEL != 0 */
             (void) warning, (void) format, (void) args;
-            return "";
         #endif /* LDBG_HELP_LEVEL == 0 */
     }
 
