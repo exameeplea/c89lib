@@ -28,19 +28,19 @@
 #include <c89/abpi.h>
 #include <c89/vmss.h>
 
-#if (ABPI_PLATFORM_WINDOWS_NT == 1)
+#if (ABPI_PLATFORM_WINDOWS == 1)
     #define WIN32_MEAN_AND_LEAN
     #include <windows.h>
-#elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_WINDOWS_NT == 1 */
+#elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_WINDOWS == 1 */
     #include <signal.h>
     #include <unistd.h>
-#endif /* ABPI_PLATFORM_GNU_LINUX == 1 */
+#endif /* ABPI_PLATFORM_UNIX == 1 */
 
 #if (ABPI_PLATFORM_ANDROID == 1)
     #include <android/log.h>
-#elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_ANDROID == 1 */
+#elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_ANDROID == 1 */
     #include <syslog.h>
-#endif /* ABPI_PLATFORM_GNU_LINUX == 1 */
+#endif /* ABPI_PLATFORM_UNIX == 1 */
 
 #include <stdio.h>
 #include <string.h>
@@ -126,18 +126,30 @@
     extern double (*_cdv1_execution_timer)(void);
     extern _cdv1_debugger_sym _cdv1_debugger_funcsym;
 
-    #if (ABPI_PLATFORM_WINDOWS_NT == 1)
+    #if (ABPI_PLATFORM_WINDOWS == 1)
         extern LONG (WINAPI *_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS);
         LONG WINAPI _cdv1_exception_handler(LPEXCEPTION_POINTERS);
-    #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABI_PLATFORM_WINDOWS_NT == 1 */
-        extern void (*_cdv1_old_signal_handler)(int, siginfo_t*, void*);
-        void _cdv1_signal_handler(int, siginfo_t*, void*);
+    #elif (ABPI_PLATFORM_UNIX == 1) /* ABI_PLATFORM_WINDOWS_NT == 1 */
+        #if (ABPI_PLATFORM_LINUX == 1)
+            #define _cdv1_patch_chandlsignd int, siginfo_t*, void*
+            #define _cdv1_patch_chandlsigni int signal, siginfo_t *info, void *ctx
+            #define _cdv1_patch_sigbusdecl extern struct sigaction _cdv1_old_SIGBUS;
+        #elif (ABPI_PLATFORM_FREEBSD == 1) /* ABPI_PLATFORM_LINUX == 1 */
+            #define _cdv1_patch_chandlsignd int
+            #define _cdv1_patch_chandlsigni int signal
+            #define _cdv1_patch_sigbusdecl
+        #else /* ABPI_PLATFORM_FREEBSD == 1 */
+            #error "c89/ldbg.h: no UNIX patch for global crash signatures, please implement"
+        #endif /* no global patch is selected for UNIX yet unsupported */
+
+        extern void (*_cdv1_old_signal_handler)(_cdv1_patch_chandlsignd);
+        void _cdv1_signal_handler(_cdv1_patch_chandlsignd);
         extern struct sigaction _cdv1_old_SIGSEGV;
         extern struct sigaction _cdv1_old_SIGFPE;
-        extern struct sigaction _cdv1_old_SIGBUS;
+        _cdv1_patch_sigbusdecl
         extern struct sigaction _cdv1_old_SIGILL;
         extern struct sigaction _cdv1_tmp_action;
-    #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
+    #else /* ABPI_PLATFORM_UNIX == 1 */
         /* #error "c89/ldbg.h: if you need, implement here crash internals for your platform support" */
     #endif /* a block, where you can extend crashfault handler functionality for your platform */
 #endif /* CEN_INCLUDED_LDBG_H */
@@ -193,7 +205,7 @@
     #define dbgfnwrn (void) sizeof _cdv1_warn_empty
     #define dbgfnmsk(mask, option) ((void) 0)
     #define dbgmsk(mask) _cdv1_dummy_mask
-    #define dbgdef(log, out) _cdv1_mini_define((void (*)(void*, const char*)) log, (void*) out)
+    #define dbgdef(log, out) _cdv1_mini_define(NULL, NULL)
     #define dbglog (void) _cdv1_log_empty
     #define dbgfnsav() ((void) 0)
 
@@ -278,7 +290,7 @@
         _cdv1_dbsym_final;
 
     #define dbgfnsav() ((_cdv1_lfn_full == 1) ? _cdv1_lfn_dbp->cursor->line = __LINE__ : 0)
-    #define dbgdef(log, out) _cdv1_define((void (*)(void*, const char*)) log, (void*) out)
+    #define dbgdef(log, out) _cdv1_define(NULL, NULL)
     #define dbgfninf dbgfnsav(), (void) sizeof _cdv1_inform_empty
     #define dbgfnwrn dbgfnsav(), (void) sizeof _cdv1_warn_empty
     #define dbgfnmsk(mask, option) ((void) 0)
@@ -440,7 +452,19 @@
 #if (LDBG_HELP_LEVEL == 0)
     #define dbginstall(handler, async_safe_log) ((void) 0)
 #elif (LDBG_HELP_LEVEL == 1) || (LDBG_HELP_LEVEL == 2) /* LDBG_HELP_LEVEL == 0 */
-    #if (ABPI_PLATFORM_GNU_LINUX == 1)
+    #if (ABPI_PLATFORM_UNIX == 1)
+        #if (ABPI_PLATFORM_LINUX == 1)
+            #define _cdv1_patch_sigfunc \
+                _cdv1_tmp_action.sa_sigaction = &_cdv1_signal_handler; \
+                _cdv1_tmp_action.sa_flags = SA_SIGINFO;
+            #define _cdv1_patch_sigbus _cdv1_sigaction(SIGBUS);
+        #elif (ABPI_PLATFORM_FREEBSD == 1) /* ABPI_PLATFORM_LINUX == 1 */
+            #define _cdv1_patch_sigfunc _cdv1_tmp_action.sa_handler = &_cdv1_signal_handler;
+            #define _cdv1_patch_sigbus
+        #else /* ABPI_PLATFORM_FREEBSD == 1 */
+            #error "c89/ldbg.h: compiling for UNIX, but there is no patch found. please, implement/select it"
+        #endif /* not defined patch for unsupported UNIX system */
+
         #define _cdv1_sigaction(signal) \
             if (sigaction(signal, &_cdv1_tmp_action, &_cdv1_old_##signal) == -1) { \
                 dbgsuite->error = signal; \
@@ -449,20 +473,19 @@
         #define dbginstall(handler, async_safe_log) \
             _cdv1_crashfault_handler = (void (*)(uint64_t)) handler; \
             sigemptyset(&_cdv1_tmp_action.sa_mask); \
-            _cdv1_tmp_action.sa_sigaction = &_cdv1_signal_handler; \
-            _cdv1_tmp_action.sa_flags = SA_SIGINFO; \
+            _cdv1_patch_sigfunc \
             _cdv1_sigaction(SIGSEGV); \
-            _cdv1_sigaction(SIGBUS); \
+            _cdv1_patch_sigbus \
             _cdv1_sigaction(SIGFPE); \
             _cdv1_sigaction(SIGILL); \
             _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_safelog : async_safe_log;
-    #elif (ABPI_PLATFORM_WINDOWS_NT == 1) /* ABPI_PLATFORM_GNU_LINUX == 1 */
+    #elif (ABPI_PLATFORM_WINDOWS == 1) /* ABPI_PLATFORM_UNIX == 1 */
         #define dbginstall(handler, async_safe_log) \
             SetErrorMode(SEM_FAILCRITICALERRORS); \
             _cdv1_crashfault_handler = (void (*)(uint64_t)) handler; \
             _cdv1_old_exception_handler = SetUnhandledExceptionFilter(&_cdv1_exception_handler); \
             _cdv1_asf_logout = (async_safe_log == NULL) ? &_cdv1_crashfault_safelog : async_safe_log;
-    #else /* ABPI_PLATFORM_WINDOWS_NT == 1 */
+    #else /* ABPI_PLATFORM_WINDOWS == 1 */
         #error "c89/ldbg.h: please, implement my dbginstall with the support of your platform"
     #endif /* not supported platform yet */
 #endif /* LDBG_HELP_LEVEL == 1 || LDBG_HELP_LEVEL == 2 */
@@ -493,8 +516,10 @@
     _cdv1_inform_log(const char *format, ...)
     {
         #if (LDBG_HELP_LEVEL == 2)
-            if (dbgsuite == NULL || (dbgsuite->flags & DEBUG89_FLAGS_FILTERED) != 0 || \
-                (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
+            debug89 *suite = dbgsuite;
+
+            if (suite == NULL || (suite->flags & DEBUG89_FLAGS_FILTERED) != 0 || \
+                (suite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 return 0;
             } else {
                 va_list args;
@@ -514,8 +539,10 @@
     _cdv1_warn_log(const char *format, ...)
     {
         #if (LDBG_HELP_LEVEL == 2)
-            if (dbgsuite == NULL || (dbgsuite->flags & DEBUG89_FLAGS_FILTERED) != 0 || \
-                (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
+            debug89 *suite = dbgsuite;
+
+            if (suite == NULL || (suite->flags & DEBUG89_FLAGS_FILTERED) != 0 || \
+                (suite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 return 0;
             } else {
                 va_list args;
@@ -534,9 +561,7 @@
     void
     _cdv1_load(void *suite, _cdv1_trace89_base *entries, char *message, double (*timer)(void))
     {
-        if (suite == NULL) {
-            return;
-        }
+        debug89 *suite_dev;
 
         #if defined(_cdv1_log_empty_defined)
             (void) _cdv1_log_empty;
@@ -547,24 +572,29 @@
         #endif /* _cdv1_outputs_empty_defined */
 
         _cdv1_module_debug = (debug89*) suite;
+        suite_dev = (debug89*) suite;
         _cdv1_execution_timer = timer;
 
-        dbgsuite->message = message;
+        if (_cdv1_module_debug == NULL) {
+            return;
+        }
+
+        suite_dev->message = message;
 
         if (message != NULL) {
-            dbgsuite->flags &= ~DEBUG89_FLAGS_NOBUFFER;
+            suite_dev->flags &= ~DEBUG89_FLAGS_NOBUFFER;
         } else {
-            dbgsuite->flags |= DEBUG89_FLAGS_NOBUFFER;
+            suite_dev->flags |= DEBUG89_FLAGS_NOBUFFER;
         }
 
         #if (LDBG_HELP_LEVEL != 0)
-            if ((dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) != 0) {
+            if ((suite_dev->flags & DEBUG89_FLAGS_EXTENDED) != 0) {
                 if (entries != NULL && entries != dbgsuite->stack) {
-                    dbgsuite->stack = (trace89*) entries;
-                    dbgsuite->cursor = (trace89*) entries;
+                    suite_dev->stack = (trace89*) entries;
+                    suite_dev->cursor = (trace89*) entries;
 
                     if (timer != NULL) {
-                        dbgsuite->start = timer();
+                        suite_dev->start = timer();
                     }
                 }
             }
@@ -575,7 +605,7 @@
         #if (LDBG_SYMBOLS_DB == 1)
             if (_cdv1_debugger_funcsym.function[0]) {
                 int dummybit = _cdv1_debugger_funcsym.function[1] * 2 > 27;
-                dbgsuite->flags |= dummybit << DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT;
+                suite_dev->flags |= dummybit << DEBUG89_FLAGS_DBG_SYM_DUMMY_BIT;
             }
         #endif /* LDBG_SYMBOLS_DB == 1 */
     }
@@ -592,7 +622,7 @@
 
             for (ptr = (char*) text, sym = *text; sym != '\0'; ++ptr, sym = *ptr) {
                 if (sym == '\n') {
-					*writer = '#', last_ln = (last_ln == NULL) ? writer : last_ln, writer++;
+					*writer = '\x1e', last_ln = (last_ln == NULL) ? writer : last_ln, writer++;
                 } else {
                     *writer++ = sym, last_ln = NULL;
                 }
@@ -601,7 +631,7 @@
             if (last_ln == NULL) {
                 *writer++ = '\n', *writer = '\0';
             } else {
-                /* last_ln points to writer's last #, so overwrite it */
+                /* last_ln points to writer's last \t, so overwrite it */
                 *last_ln++ = '\n', *last_ln = '\0';
             }
 
@@ -613,7 +643,7 @@
         #endif /* LDBG_HELP_LEVEL == 0 */
     }
 
-    #if (ABPI_PLATFORM_WINDOWS_NT == 1)
+    #if (ABPI_PLATFORM_WINDOWS == 1)
         LONG (WINAPI *_cdv1_old_exception_handler)(LPEXCEPTION_POINTERS) = NULL;
 
         LONG WINAPI
@@ -637,16 +667,28 @@
                 return 0;
             #endif /* LDBG_HELP_LEVEL == 0 */
         }
-    #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_WINDOWS_NT == 1 */
+    #elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_WINDOWS == 1 */
+        #if (ABPI_PLATFORM_LINUX == 1)
+            #define _cdv1_patch_isigbus struct sigaction _cdv1_old_SIGBUS;
+            #define _cdv1_patch_sigbusw case SIGBUS: old_sa = &_cdv1_old_SIGBUS; break;
+            #define _cdv1_patch_ignargh (void) signal, (void) info, (void) ctx;
+        #elif (ABPI_PLATFORM_FREEBSD == 1) /* ABPI_PLATFORM_LINUX == 1 */
+            #define _cdv1_patch_isigbus
+            #define _cdv1_patch_sigbusw
+            #define _cdv1_patch_ignargh
+        #else /* ABPI_PLATFORM_FREEBSD == 1 */
+            #error "c89/ldbg.h: no patch found for crashfault implementation, please implement"
+        #endif /* no patch found for UNIX crashfault signal implementation */
+
         struct sigaction _cdv1_old_SIGSEGV;
         struct sigaction _cdv1_old_SIGFPE;
-        struct sigaction _cdv1_old_SIGBUS;
+        _cdv1_patch_isigbus
         struct sigaction _cdv1_old_SIGILL;
         struct sigaction _cdv1_tmp_action;
-        void (*_cdv1_old_signal_handler)(int, siginfo_t*, void*) = NULL;
+        void (*_cdv1_old_signal_handler)(_cdv1_patch_chandlsignd) = NULL;
 
         void
-        _cdv1_signal_handler(int signal, siginfo_t *info, void *ctx)
+        _cdv1_signal_handler(_cdv1_patch_chandlsigni)
         {
             #if (LDBG_HELP_LEVEL != 0)
                 struct sigaction *old_sa = NULL;
@@ -660,26 +702,34 @@
                 switch (signal) {
                     case SIGSEGV: old_sa = &_cdv1_old_SIGSEGV; break;
                     case SIGFPE: old_sa = &_cdv1_old_SIGFPE; break;
-                    case SIGBUS: old_sa = &_cdv1_old_SIGBUS; break;
+                    _cdv1_patch_sigbusw
                     case SIGILL: old_sa = &_cdv1_old_SIGILL; break;
                 }
 
                 if (old_sa != NULL && old_sa->sa_handler != SIG_DFL && old_sa->sa_handler != SIG_IGN) {
-                    if ((old_sa->sa_flags & SA_SIGINFO) != 0) {
-                        old_sa->sa_sigaction(signal, info, ctx);
-                    } else {
-                        old_sa->sa_handler(signal);
-                    }
+                    #if (ABPI_PLATFORM_LINUX == 1)
+                        if ((old_sa->sa_flags & SA_SIGINFO) != 0) {
+                            old_sa->sa_sigaction(signal, info, ctx);
+                        } else {
+                    #endif /* ABPI_PLATFORM_LINUX == 1 */
+                    #if (ABPI_PLATFORM_LINUX == 1 || ABPI_PLATFORM_FREEBSD == 1)
+                            old_sa->sa_handler(signal);
+                    #else /* ABPI_PLATFORM_LINUX == 1 || ABPI_PLATFORM_FREEBSD == 1 */
+                        #error "c89/ldbg.h: please, confirm your UNIX platform need only sa_handler(), or implement"
+                    #endif /* confirmation for unsupported UNIX platform required */
+                    #if (ABPI_PLATFORM_LINUX == 1)
+                        }
+                    #endif /* close bracket opened at first */
                 }
 
                 _exit(signal);
             #else /* LDBG_HELP_LEVEL != 0 */
-                (void) signal, (void) info, (void) ctx;
+                _cdv1_patch_ignargh
 
                 return;
             #endif /* LDBG_HELP_LEVEL == 0 */
         }
-    #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
+    #else /* ABPI_PLATFORM_UNIX == 1 */
         #error "c89/ldbg.h: please, implement my crashfault registration with the support of your platform"
     #endif /* a block, where you can extend crashfault registration for your platform */
 
@@ -693,8 +743,9 @@
     _cdv1_crashfault_default(uint64_t crashfault)
     {
         #if (LDBG_HELP_LEVEL != 0)
+            debug89 *suite = dbgsuite;
             const char *exception_name = NULL;
-            trace89 *scanner = dbgsuite->stack;
+            trace89 *scanner = suite->stack;
             double crashfault_time = 0.0;
             uint8_t id_instead_name = 0;
             int32_t depth = 0, i = 0;
@@ -705,7 +756,7 @@
                 return;
             }
 
-            if (dbgsuite == NULL || (dbgsuite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
+            if (suite == NULL || (suite->flags & DEBUG89_FLAGS_EXTENDED) == 0) {
                 _cdv1_asf_logout(LDBG_CRASHFAULT_BEGIN);
                 _cdv1_asf_logout("COULD NOT PRINT TRACE SNAPSHOT DUE TO DEBUG RESOURCES ARE NULL/ NOT EXTENDED\n");
 				_cdv1_asf_logout("PLEASE, RECOMPILE HOST EXECUTABLE WITH LDBG.H UTILS USAGE FOR THE CRASH' DETAILS\n");
@@ -722,7 +773,7 @@
 			_cdv1_asf_logout("\n  _____________________________________________\n |\n");
             _cdv1_asf_logout(" | MODULE TRACE SNAPSHOT (STACK & LAST SAVINGS)\n");
 
-            while (scanner != dbgsuite->cursor + 1) {
+            while (scanner != suite->cursor + 1) {
                 _cdv1_asf_logout(" | ");
 
                 for (i = 0; i < depth - 1; ++i) {
@@ -733,7 +784,7 @@
                     _cdv1_asf_logout("\\_ ");
                 }
 
-                if (scanner == dbgsuite->stack) {
+                if (scanner == suite->stack) {
                     parent_line = 0;
                 } else {
                     parent_line = (scanner - 1)->line;
@@ -742,7 +793,7 @@
                 _cdv1_asf_logout(scanner->unit);
                 _cdv1_asf_logout("/");
                 _cdv1_asf_logout(scanner->func);
-                _cdv1_asf_logout(".............");
+                _cdv1_asf_logout("........at ");
                 sprintf(buffer, "%" FMTSIZE "+", parent_line);
                 _cdv1_asf_logout(buffer);
                 _cdv1_asf_logout("\n");
@@ -755,7 +806,7 @@
             }
 			_cdv1_asf_logout(" [# ");
 
-            #if (ABPI_PLATFORM_WINDOWS_NT == 1)
+            #if (ABPI_PLATFORM_WINDOWS == 1)
                 if (crashfault == EXCEPTION_ACCESS_VIOLATION) {
                     exception_name = "EXCEPTION_ACCESS_VIOLATION";
                 } else if (crashfault == EXCEPTION_ILLEGAL_INSTRUCTION) {
@@ -783,7 +834,7 @@
                 } else {
                     id_instead_name = 1;
                 }
-            #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_WINDOWS_NT == 1 */
+            #elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_WINDOWS == 1 */
                 if (crashfault == SIGSEGV) {
                     exception_name = "SEGMENTATION VIOLATION[SIGSEGV]";
                 } else if (crashfault == SIGFPE) {
@@ -795,7 +846,7 @@
                 } else {
                     id_instead_name = 1;
                 }
-            #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
+            #else /* ABPI_PLATFORM_UNIX == 1 */
                 #error "c89/ldbg.h: please, implement my default handler with the support of your platform"
             #endif /* not supported platform yet */
 
@@ -808,14 +859,14 @@
                 _cdv1_asf_logout(buffer);
             }
 
-            _cdv1_asf_logout(".............");
+            _cdv1_asf_logout("........at ");
             sprintf(buffer, "%" FMTSIZE "+", (scanner - 1)->line);
             _cdv1_asf_logout(buffer);
             _cdv1_asf_logout("\n |\n | REPORT THIS TO YOUR SOFTWARE DISTRIBUTOR\n");
 			_cdv1_asf_logout(" | COMPILED " __DATE__ " FOR ");
-			sprintf(buffer, "%u BIT ", ABPI_ARCHITECTURE);
+			_cdv1_asf_logout(ABPI_PLATFORM_STRING " ");
+			sprintf(buffer, "%u BIT\n", ABPI_ARCHITECTURE);
             _cdv1_asf_logout(buffer);
-            _cdv1_asf_logout(ABPI_PLATFORM_STRING "\n");
 
 			if (_cdv1_execution_timer != NULL) {
 				_cdv1_asf_logout(" | THIS MODULE HAS BEEN RUNNING ");
@@ -834,7 +885,7 @@
     void
     _cdv1_crashfault_safelog(const char *text)
     {
-        #if (ABPI_PLATFORM_WINDOWS_NT == 1)
+        #if (ABPI_PLATFORM_WINDOWS == 1)
             DWORD written, length;
             const char *symbol = text;
 
@@ -844,7 +895,7 @@
 
             for (length = 0; *symbol++ != '\0'; ++length);
             WriteConsole(GetStdHandle(STD_ERROR_HANDLE), text, length, &written, (LPVOID*) &symbol);
-        #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_WINDOWS_NT == 1 */
+        #elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_WINDOWS == 1 */
             const char *symbol = text;
             size_t length;
 
@@ -854,7 +905,7 @@
 
             for (length = 0; *symbol++ != '\0'; ++length);
             write(2, text, length);
-        #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
+        #else /* ABPI_PLATFORM_LINUX == 1 ||  ABPI_PLATFORM_FREEBSD == 1*/
             #error "c89/ldbg.h: please, implement my default asf-log with the support of your platform"
         #endif /* not supported platform yet */
     }
@@ -893,9 +944,7 @@
                 writer += sprintf(writer, "%11.3f ", fixed_time);
             }
 
-            if (depth != 0) {
-                *writer++ = ' ';
-            }
+            *writer++ = ' ';
 
             for (i = 1; i < depth; ++i) {
                 writer += sprintf(writer, "|  ");
@@ -905,7 +954,7 @@
                 writer += sprintf(writer, "\\_ ");
             }
 
-			writer += sprintf(writer, "%s/%s.............%" FMTSIZE "+\n",
+			writer += sprintf(writer, "%s/%s........at %" FMTSIZE "+\n",
                 entry->unit, entry->func, parent_line
             );
 
@@ -936,7 +985,7 @@
             }
 
             if (_cdv1_execution_timer != NULL) {
-                fixed_time = _cdv1_execution_timer() - dbgsuite->start;
+                fixed_time = _cdv1_execution_timer() - suite->start;
             }
 
             while (prev != stack && ((prev - 1)->flags & TRACE89_FLAGS_PRINTED) == 0) {
@@ -961,8 +1010,10 @@
             writer = suite->message;
 
             if (outgroup == 1) {
+                *writer++ = ' ';
+
 				if (_cdv1_execution_timer != NULL) {
-					for (i = 0; i < 13; ++i) {
+					for (i = 0; i < 12; ++i) {
 						*writer++ = ' ';
 					}
 				}
@@ -1003,8 +1054,9 @@
     _cdv1_platform_log(int level, const char *format, ...)
     {
         #if (ABPI_PLATFORM_ANDROID == 1)
-            uint8_t nosuite = dbgsuite == NULL;
-            uint8_t nobuffer = nosuite == 0 && (dbgsuite->flags & DEBUG89_FLAGS_NOBUFFER) != 0;
+            debug89 *suite = dbgsuite;
+            uint8_t nosuite = suite == NULL;
+            uint8_t nobuffer = nosuite == 0 && (suite->flags & DEBUG89_FLAGS_NOBUFFER) != 0;
             const char *title = "LDBG.H";
             int priority = 1;
             va_list args;
@@ -1024,21 +1076,22 @@
             va_start(args, format);
             if (nosuite == 0) {
                 if (nobuffer == 0) {
-                    title = (const char*) (*(uintptr_t*) malignto(1, dbgsuite->message, malignof(uintptr_t)));
-                    format = _cdv1_fix(dbgsuite->message, format);
+                    title = (const char*) (*(uintptr_t*) malignto(1, suite->message, malignof(uintptr_t)));
+                    format = _cdv1_fix(suite->message, format);
                 } else {
-                    title = (const char*) dbgsuite->message;
+                    title = (const char*) suite->message;
                 }
             }
             __android_log_vprint(priority, title, format, args);
             va_end(args);
             if (nosuite == 0 && nobuffer == 1) {
-                dbgsuite->message = NULL;
+                suite->message = NULL;
             }
-        #elif (ABPI_PLATFORM_WINDOWS_NT == 1) /* ABPI_PLATFORM_ANDROID == 1 */
-            uint8_t nosuite = dbgsuite == NULL;
-            uint8_t nobuffer = nosuite == 0 && ((dbgsuite->flags & DEBUG89_FLAGS_NOBUFFER) != 0);
-            char *source = (nosuite == 0) ? dbgsuite->message : NULL;
+        #elif (ABPI_PLATFORM_WINDOWS == 1) /* ABPI_PLATFORM_ANDROID == 1 */
+            debug89 *suite = dbgsuite;
+            uint8_t nosuite = suite == NULL;
+            uint8_t nobuffer = nosuite == 0 && ((suite->flags & DEBUG89_FLAGS_NOBUFFER) != 0);
+            char *source = (nosuite == 0) ? suite->message : NULL;
             const char *title = "LDBG.H";
             uint8_t tmp_allocated = 0;
             char *writer = source;
@@ -1051,9 +1104,9 @@
             va_start(args, format);
             if (nosuite == 0) {
                 if (nobuffer == 0) {
-                    title = (const char*) (*(uintptr_t*) malignto(1, dbgsuite->message, malignof(uintptr_t)));
+                    title = (const char*) (*(uintptr_t*) malignto(1, suite->message, malignof(uintptr_t)));
                 } else {
-                    title = (const char*) dbgsuite->message;
+                    title = (const char*) suite->message;
                 }
             }
             if (level == 1) {
@@ -1093,12 +1146,13 @@
             }
             va_end(args);
             if (nosuite == 0 && nobuffer == 1) {
-                dbgsuite->message = NULL;
+                suite->message = NULL;
             }
-        #elif (ABPI_PLATFORM_GNU_LINUX == 1) /* ABPI_PLATFORM_WINDOWS_NT == 1 */
-            uint8_t nosuite = dbgsuite == NULL;
-            uint8_t nobuffer = nosuite == 0 && (dbgsuite->flags & DEBUG89_FLAGS_NOBUFFER) != 0;
-            char *source = (nosuite == 0) ? dbgsuite->message : NULL;
+        #elif (ABPI_PLATFORM_UNIX == 1) /* ABPI_PLATFORM_WINDOWS == 1 */
+            debug89 *suite = dbgsuite;
+            uint8_t nosuite = suite == NULL;
+            uint8_t nobuffer = nosuite == 0 && (suite->flags & DEBUG89_FLAGS_NOBUFFER) != 0;
+            char *source = (nosuite == 0) ? suite->message : NULL;
             static uint8_t daemon_opened = 0;
             const char *title = "LDBG.H";
             uint8_t tmp_allocated = 0;
@@ -1112,9 +1166,9 @@
             va_start(args, format);
             if (nosuite == 0) {
                 if (nobuffer == 0) {
-                    title = (const char*) (*(uintptr_t*) malignto(1, dbgsuite->message, malignof(uintptr_t)));
+                    title = (const char*) (*(uintptr_t*) malignto(1, suite->message, malignof(uintptr_t)));
                 } else {
-                    title = (const char*) dbgsuite->message;
+                    title = (const char*) suite->message;
                 }
             }
             if (level == 1) {
@@ -1159,9 +1213,9 @@
             }
             va_end(args);
             if (nosuite == 0 && nobuffer == 1) {
-                dbgsuite->message = NULL;
+                suite->message = NULL;
             }
-        #else /* ABPI_PLATFORM_GNU_LINUX == 1 */
+        #else /* ABPI_PLATFORM_UNIX == 1 */
             #error "c89/ldbg.h: please, implement my dbglog with the support of your platform"
         #endif /* not supported platform log yet */
     }
